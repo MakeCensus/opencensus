@@ -1,0 +1,19 @@
+data/
+.venv/
+__pycache__/
+*.part
+
+# licensed data and anything made from it, wherever it is saved
+*.parquet
+*.tab
+*.zip
+people_*
+bundles/
+*.ckpt
+*.pt
+wandb/
+logs/
+
+# local files
+.ruff_cache/
+.env
