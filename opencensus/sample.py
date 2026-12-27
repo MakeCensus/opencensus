@@ -9,6 +9,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from pyarrow import csv
 
 from .census import ATTRIBUTES
 
@@ -38,7 +39,11 @@ def read_tab(path: Path, member: str, columns: tuple | None = None) -> pd.DataFr
         raise FileNotFoundError(f"{path} does not exist; see 'paths' in the config")
     if source is None:
         raise FileNotFoundError(f"no {pattern} in {path}")
-    df = pd.read_csv(source, sep="\t", usecols=columns, low_memory=False)
+    # pyarrow reads these wide files on all cores, several times faster than pandas.
+    # It takes column types from the first block, so the blocks are large
+    df = csv.read_csv(source, read_options=csv.ReadOptions(block_size=16 << 20),
+                      parse_options=csv.ParseOptions(delimiter="\t"),
+                      convert_options=csv.ConvertOptions(include_columns=columns, strings_can_be_null=True)).to_pandas()
     codes = df.select_dtypes("int64").columns
     return df.astype({c: "int8" for c in codes if df[c].between(-128, 127).all()})
 
