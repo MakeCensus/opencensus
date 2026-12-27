@@ -24,11 +24,12 @@ import numpy as np
 import pandas as pd
 from scipy import sparse
 
-from .sample import AGE_LO, HH_TYPES
+from .sample import HH_TYPES, OLDEST
 
 HRP_LO = np.array([16, 19] + list(range(25, 90, 5)))  # youngest age in each HRP target group; the last is 85+
 LA = r"E0[6789]"  # LA codes; the files also have England and its regions
 SEXES = ["female", "male"]  # SN 9156 codes 1, 2
+AGES = np.arange(OLDEST + 1)
 LABELS = {
     "One person households: Male": "one_person_male",
     "One person households: Female": "one_person_female",
@@ -151,13 +152,12 @@ def load_targets(folder: Path, cache: Path) -> pd.DataFrame:
 
 
 def target_vector(t: pd.DataFrame) -> np.ndarray:
-    """Targets of one LA and year: household type x HRP age group, then sex x age code."""
+    """Targets of one LA and year: household type x HRP age group, then sex x age."""
     h, p = t[t["table"] == "household"], t[t["table"] == "person"]
-    out = np.zeros(len(HH_TYPES) * len(HRP_LO) + 2 * len(AGE_LO))
+    out = np.zeros(len(HH_TYPES) * len(HRP_LO) + 2 * len(AGES))
     group = np.digitize(h["hrp_age_group"].str.extract(r"(\d+)")[0].astype(int), HRP_LO) - 1
     np.add.at(out, h["hh_type"].map(HH_TYPES.index).to_numpy(dtype=int) * len(HRP_LO) + group, h["value"])
-    code = np.digitize(p["age"].astype(int), AGE_LO) - 1
-    np.add.at(out, len(HH_TYPES) * len(HRP_LO) + p["sex"].map(SEXES.index).to_numpy(dtype=int) * len(AGE_LO) + code, p["value"])
+    np.add.at(out, len(HH_TYPES) * len(HRP_LO) + p["sex"].map(SEXES.index).to_numpy(dtype=int) * len(AGES) + p["age"].to_numpy(dtype=int), p["value"])
     return out
 
 
@@ -165,16 +165,16 @@ def target_names() -> list[str]:
     """Labels in the order of target_vector, e.g. "one_person_male|85+", "female|42"."""
     def groups(lo):
         return [str(a) if b == a + 1 else f"{a}-{b - 1}" for a, b in zip(lo[:-1], lo[1:])] + [f"{lo[-1]}+"]
-    return [f"{t}|{g}" for t in HH_TYPES for g in groups(HRP_LO)] + [f"{s}|{g}" for s in SEXES for g in groups(AGE_LO)]
+    return [f"{t}|{g}" for t in HH_TYPES for g in groups(HRP_LO)] + [f"{s}|{g}" for s in SEXES for g in groups(AGES)]
 
 
 def household_matrix(q: pd.DataFrame, hh_type: np.ndarray) -> sparse.csr_array:
     """Households x targets, in the order of target_vector: what one household adds to each target."""
     n, first = len(hh_type), len(HH_TYPES) * len(HRP_LO)
     hrp = q[q["role"] == "hrp"]
-    hh, age = hrp["hh"].to_numpy(), AGE_LO[hrp["age"]]
+    hh, age = hrp["hh"].to_numpy(), hrp["age"].to_numpy()
     rows = np.concatenate([hh, q["hh"]])
     cols = np.concatenate([hh_type[hh] * len(HRP_LO) + np.digitize(age, HRP_LO) - 1,
-                           first + (q["sex"].to_numpy(dtype=int) - 1) * len(AGE_LO) + q["age"].to_numpy()])
+                           first + (q["sex"].to_numpy(dtype=int) - 1) * len(AGES) + q["age"].to_numpy()])
     # repeated entries add up: two girls of 7 count as 2
-    return sparse.csr_array((np.ones(len(rows)), (rows, cols)), shape=(n, first + 2 * len(AGE_LO)))
+    return sparse.csr_array((np.ones(len(rows)), (rows, cols)), shape=(n, first + 2 * len(AGES)))

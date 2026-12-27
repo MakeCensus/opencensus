@@ -11,7 +11,6 @@ years: [2022, 2041]
 # ONS files are downloaded into the last two folders if they are missing.
 paths:
   household_sample: data/raw/ukds/UKDA-9156-tab   # Census 2021, whole households
-  person_sample: data/raw/ukds/UKDA-9154-tab      # Census 2021, individuals with detailed ages
   household_survey: data/raw/ukds/UKDA-6614-tab   # Understanding Society, exact ages of whole households
   projections: data/raw/forecasts
   census_tables: data/raw/census2021

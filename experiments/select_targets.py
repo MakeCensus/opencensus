@@ -30,7 +30,7 @@ from opencensus.census import ATTRIBUTES, HELD_OUT, census_shares, held_out, ind
 from opencensus.config import BASE_YEAR, find_areas, load_config
 from opencensus.download import download_inputs, download_two_way
 from opencensus.fit import METHODS, effective_sample
-from opencensus.sample import HH_TYPES, load_households, load_individuals, load_survey
+from opencensus.sample import HH_TYPES, load_households, load_survey
 from opencensus.targets import household_matrix, load_targets, target_vector
 
 OUT = Path(__file__).parent.parent / "docs"
@@ -41,8 +41,7 @@ def setup(cfg, region, las, seed):
     folder = cfg.paths["census_tables"]
     p = load_households(cfg.paths["household_sample"], region)
     hh = p.drop_duplicates("hh").reset_index(drop=True)
-    q = assign_ages(p, load_individuals(cfg.paths["person_sample"], region),
-                    load_survey(cfg.paths["household_survey"]), 1, np.random.default_rng(seed))
+    q = assign_ages(p, load_survey(cfg.paths["household_survey"]), 1, np.random.default_rng(seed))
     a = household_matrix(q, hh["hh_type"].map(HH_TYPES.index).to_numpy())
     t = load_targets(cfg.paths["projections"], cfg.paths["outputs"] / "targets.parquet")
     t = t[t["year"] == BASE_YEAR]

@@ -1,8 +1,6 @@
-"""Read the three samples: census households, census individuals, survey households.
+"""Read the two samples: census households (SN 9156) and survey households (SN 6614).
 
-Age groups. The most detailed ages in the census samples are single years to 69,
-then 70-74, 75-79, 80-84 and 85+. They are coded 0..73 here (an "age code").
-The household sample only has six bands (0-15, 16-24, 25-34, 35-49, 50-64, 65+).
+The census sample only has six age bands (0-15, 16-24, 25-34, 35-49, 50-64, 65+).
 """
 
 import zipfile
@@ -14,19 +12,15 @@ import pandas as pd
 
 from .census import ATTRIBUTES
 
-AGE_LO = np.array(list(range(70)) + [70, 75, 80, 85])  # age code -> youngest age
-BAND = np.digitize(AGE_LO, [16, 25, 35, 50, 65]) + 1  # age code -> SN 9156 band, 1..6
+OLDEST = 90  # stands for 90 and over, as in the projections
 HH_TYPES = ["one_person_male", "one_person_female", "one_dependent_child", "two_dependent_children",
             "three_plus_dependent_children", "other_two_plus_adults"]
 WAVES = "jklmnop"  # Understanding Society waves 10 to 16, 2018 to 2025
 
-# recodes to the shared categories of SN 9154 and SN 9156
-ADULTS_CHILDREN = {1: 1, 2: 1, 3: 2, 4: 3, 5: 3, 6: 3, 7: 4, 8: 5, 9: 6, 10: 7}
-LEGAL = {1: 1, 2: 2, 3: 2, 4: 3, 5: 4, 6: 5}
 
-
-def age_code(age: pd.Series) -> pd.Series:
-    return age.where(age < 70, 70 + ((age - 70) // 5).clip(upper=3))
+def age_band(age) -> np.ndarray:
+    """SN 9156 age band, 1..6."""
+    return np.digitize(age, [16, 25, 35, 50, 65]) + 1
 
 
 @lru_cache(maxsize=2)
@@ -91,26 +85,6 @@ def load_households(path: Path, region: str) -> pd.DataFrame:
     return p.reset_index(drop=True)
 
 
-def load_individuals(path: Path, region: str) -> pd.DataFrame:
-    """SN 9154 residents of private households in one region: own age, HRP's age and role."""
-    d = read_tab(path, "*", (
-        "region", "resident_age_74m", "hrp_age_59m", "relat_to_hrp", "sex", "usual_short_student",
-        "residence_type", "in_full_time_education", "legal_partnership_status_7a", "hh_adults_and_children_11a"))
-    d = d[(d["region"] == region) & (d["residence_type"] == 1) & (d["usual_short_student"] == 1)
-          & (d["hrp_age_59m"] > 0)]
-    d = d.rename(columns={"resident_age_74m": "age", "in_full_time_education": "fte"})
-    d["hrp_age"] = d["hrp_age_59m"] + 15
-    d["band"], d["hrp_band"] = BAND[d["age"]], BAND[d["hrp_age"]]
-    d["comp"] = d["hh_adults_and_children_11a"].map(ADULTS_CHILDREN)
-    d["legal"] = d["legal_partnership_status_7a"].map(LEGAL).fillna(-8).astype(int)
-    rel = d["relat_to_hrp"]
-    dependent = (d["age"] <= 15) | (d["age"].between(16, 18) & (d["fte"] == 1) & rel.between(4, 13))
-    d["role"] = np.select(
-        [(rel == -8) & (d["age"] == d["hrp_age"]), rel.isin([1, 2, 3]), dependent & (rel > 0), rel > 0],
-        ["hrp", "partner", "child", "other"], default="drop")
-    return d[d["role"] != "drop"]
-
-
 def load_survey(path: Path) -> pd.DataFrame:
     """Understanding Society: every member of every responding household, with exact ages.
 
@@ -138,7 +112,10 @@ def load_survey(path: Path) -> pd.DataFrame:
     good &= (p["role"] == "hrp").groupby(p["hh"]).transform("sum") == 1
     p = p[good].copy()
     p["sex"] = p["sex_dv"].map({1: 2, 2: 1})  # to the census codes: 1 female, 2 male
-    p["age"] = age_code(p["age_dv"])
-    p["band"] = BAND[p["age"]]
-    p["fte"] = np.where(p["status"].isna() | (p["status"] < 0), -1, p["status"] == 7)
-    return p[["hh", "hrpid", "wave", "weight", "role", "sex", "age_dv", "age", "band", "fte"]]
+    p["age"] = p["age_dv"].clip(upper=OLDEST)
+    p["band"] = age_band(p["age"])
+    # -1: not interviewed, so not known. Counting them as non-students would mix students in
+    p["student"] = np.where(p["status"].isna() | (p["status"] < 0), -1, p["status"] == 7)
+    # as in the census, students of 16-18 living with family are dependent children
+    p.loc[(p["role"] == "other") & p["age"].between(16, 18) & (p["student"] == 1), "role"] = "child"
+    return p[["hh", "hrpid", "wave", "weight", "role", "sex", "age", "band", "student"]]

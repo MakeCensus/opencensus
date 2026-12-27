@@ -13,7 +13,7 @@ AREAS = pd.read_csv(Path(__file__).parent / "areas.csv")  # 2023 LAs and regions
 YEARS = range(2022, 2048)
 BASE_YEAR = 2022
 SECTIONS = {"area", "years", "paths", "fit", "attributes", "model"}
-PATHS = {"household_sample", "person_sample", "household_survey", "projections", "census_tables", "outputs"}
+PATHS = {"household_sample", "household_survey", "projections", "census_tables", "outputs"}
 KINDS = {"sampled_with_target", "sampled", "modelled"}
 
 
